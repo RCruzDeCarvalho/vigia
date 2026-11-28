@@ -8,6 +8,8 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 
 /** Um dia da vigilância, igual ao que está no dados.json da página. */
 data class Dia(
@@ -19,9 +21,45 @@ data class Dia(
 
 val NOMES_GRAU = listOf("Verde", "Amarelo", "Laranja", "Vermelho")
 private val MESES = listOf("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")
+// Grafia anterior ao Acordo, meses com maiúscula
+val MESES_LONGOS = listOf(
+    "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+    "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
+)
+private val DIAS_CURTOS = listOf("seg", "ter", "qua", "qui", "sex", "sáb", "dom")
+private val DIAS_LONGOS = listOf(
+    "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo",
+)
 
 fun nomeGrau(n: Int) = NOMES_GRAU[n.coerceIn(0, 3)]
 fun LocalDate.curta() = "$dayOfMonth ${MESES[monthValue - 1]}"
+fun LocalDate.longa() = "${DIAS_LONGOS[dayOfWeek.value - 1]}, $dayOfMonth de ${MESES_LONGOS[monthValue - 1]}"
+
+fun horaCurta(t: LocalTime) = if (t.minute == 0) "${t.hour}h" else "${t.hour}h%02d".format(t.minute)
+
+/** "hoje às 21h", "amanhã às 9h30", "qua 3 às 14h". */
+fun LocalDateTime.relativa(): String {
+    val hoje = LocalDate.now()
+    val d = toLocalDate()
+    val dia = when (d) {
+        hoje -> "hoje"
+        hoje.plusDays(1) -> "amanhã"
+        hoje.minusDays(1) -> "ontem"
+        else -> "${DIAS_CURTOS[d.dayOfWeek.value - 1]} ${d.dayOfMonth}"
+    }
+    return "$dia às ${horaCurta(toLocalTime())}"
+}
+
+/** Quantos dias seguidos, até ao último registo, estão no mesmo grau. */
+fun sequencia(dias: List<Dia>): Int {
+    if (dias.isEmpty()) return 0
+    val g = dias.last().grau
+    var n = 1
+    for (i in dias.size - 2 downTo 0) {
+        if (dias[i].grau == g && dias[i].data == dias[i + 1].data.minusDays(1)) n++ else break
+    }
+    return n
+}
 
 fun lerDias(json: String): List<Dia> {
     val arr = JSONArray(json)

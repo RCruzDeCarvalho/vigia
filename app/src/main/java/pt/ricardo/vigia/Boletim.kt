@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit
 
 const val CANAL_BOLETIM = "boletim"
 const val CANAL_ALERTA = "alerta"
+const val CANAL_LOCAL = "local"
 
 /** Horas do boletim, um pouco depois das execuções da Alice (8h43 e 18h43). */
 private val HORAS = listOf("manha" to LocalTime.of(9, 15), "tarde" to LocalTime.of(19, 15))
@@ -44,6 +45,10 @@ object Boletim {
         nm.createNotificationChannel(
             NotificationChannel(CANAL_ALERTA, "Alertas laranja e vermelho", NotificationManager.IMPORTANCE_HIGH)
                 .apply { description = "Só quando o grau do dia chega a laranja ou vermelho" }
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CANAL_LOCAL, "Tempo e sismos aqui perto", NotificationManager.IMPORTANCE_HIGH)
+                .apply { description = "Avisos laranja ou vermelho do IPMA em Setúbal e Lisboa, e sismos fortes perto de casa" }
         )
     }
 
@@ -64,12 +69,70 @@ object Boletim {
                 .build()
             wm.enqueueUniquePeriodicWork("boletim_$nome", ExistingPeriodicWorkPolicy.KEEP, pedido)
         }
+        val risco = PeriodicWorkRequestBuilder<RiscoWorker>(3, TimeUnit.HOURS)
+            .setConstraints(rede)
+            .addTag("risco")
+            .build()
+        wm.enqueueUniquePeriodicWork("risco_local", ExistingPeriodicWorkPolicy.KEEP, risco)
+    }
+
+    private fun podeNotificar(ctx: Context) = Build.VERSION.SDK_INT < 33 ||
+        ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    private fun abrirApp(ctx: Context) = PendingIntent.getActivity(
+        ctx, 0,
+        Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
+
+    /** Avisos laranja ou vermelho e sismos fortes, cada um notificado uma só vez. */
+    fun notificarLocal(ctx: Context, local: Local) {
+        if (!podeNotificar(ctx)) return
+        val prefs = ctx.getSharedPreferences("vigia", Context.MODE_PRIVATE)
+        val vistos = prefs.getStringSet("avisados", emptySet())!!.toMutableSet()
+        val agora = LocalDateTime.now()
+        val avisos = local.avisos.filter { it.nivel >= 2 && it.chave !in vistos }
+        val sismos = local.sismos.filter { it.mereceAlerta() && it.hora.isAfter(agora.minusHours(12)) && it.chave !in vistos }
+        if (avisos.isEmpty() && sismos.isEmpty()) return
+
+        val nm = NotificationManagerCompat.from(ctx)
+        fun enviar(chave: String, titulo: String, texto: String, nivel: Int) {
+            val n = NotificationCompat.Builder(ctx, CANAL_LOCAL)
+                .setSmallIcon(R.drawable.ic_notificacao)
+                .setColor(corGrau(nivel).toArgbInt())
+                .setContentTitle(titulo)
+                .setContentText(texto)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(texto))
+                .setContentIntent(abrirApp(ctx))
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .build()
+            try { nm.notify(chave.hashCode(), n) } catch (_: SecurityException) { }
+        }
+        avisos.forEach { a ->
+            enviar(
+                a.chave,
+                "Ricardo, aviso ${nomeGrau(a.nivel).lowercase()} em ${a.nomeArea}",
+                "${a.tipo}, ${a.periodo()}." + (if (a.texto.isNotBlank()) " ${a.texto}" else "") + " Fonte IPMA.",
+                a.nivel,
+            )
+        }
+        sismos.forEach { s ->
+            enviar(
+                s.chave,
+                "Ricardo, sismo de magnitude ${s.magTexto} a ${s.km} km",
+                "${s.regiao}, ${s.hora.relativa()}." + (if (s.sentido) " Foi sentido." else "") + " Fonte IPMA.",
+                if (s.magnitude >= 4.5) 3 else 2,
+            )
+        }
+        vistos += avisos.map { it.chave } + sismos.map { it.chave }
+        // Não deixar a lista crescer para sempre
+        val guardar = if (vistos.size > 300) (local.avisos.map { it.chave } + local.sismos.map { it.chave }).toSet() + vistos.take(100) else vistos
+        prefs.edit().putStringSet("avisados", guardar.toSet()).apply()
     }
 
     fun notificar(ctx: Context, dias: List<Dia>, semLigacao: Boolean) {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) return
+        if (!podeNotificar(ctx)) return
         val ult = dias.lastOrNull() ?: return
         val hoje = LocalDate.now()
         val deHoje = ult.data == hoje
@@ -82,13 +145,12 @@ object Boletim {
             if (!deHoje) append("Último registo ${nomeGrau(ult.grau).lowercase()} a ${ult.data.curta()}. ")
             append(ult.nota)
             if (semLigacao) append(" (sem ligação, mostro o último que tenho)")
+            LocalRepo.cache(ctx).avisos.firstOrNull()?.let {
+                append(" Aqui perto, aviso ${nomeGrau(it.nivel).lowercase()} de ${it.tipo.lowercase()} em ${it.nomeArea}.")
+            }
         }
         val alerta = deHoje && ult.grau >= 2
-        val abrir = PendingIntent.getActivity(
-            ctx, 0,
-            Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
+        val abrir = abrirApp(ctx)
         val n = NotificationCompat.Builder(ctx, if (alerta) CANAL_ALERTA else CANAL_BOLETIM)
             .setSmallIcon(R.drawable.ic_notificacao)
             .setColor(corGrau(ult.grau).toArgbInt())
@@ -111,8 +173,18 @@ class BoletimWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
     override suspend fun doWork(): Result {
         val novos = Repositorio.actualizar(applicationContext)
         if (novos == null && runAttemptCount < 3) return Result.retry()
+        LocalRepo.actualizar(applicationContext)?.let { Boletim.notificarLocal(applicationContext, it) }
         val dias = novos ?: Repositorio.cache(applicationContext)
         Boletim.notificar(applicationContext, dias, semLigacao = novos == null)
+        runCatching { VigiaWidget().updateAll(applicationContext) }
+        return Result.success()
+    }
+}
+
+class RiscoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val l = LocalRepo.actualizar(applicationContext) ?: return Result.success()
+        Boletim.notificarLocal(applicationContext, l)
         runCatching { VigiaWidget().updateAll(applicationContext) }
         return Result.success()
     }

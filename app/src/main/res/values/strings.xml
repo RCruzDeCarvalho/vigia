@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">Vigia</string>
     <string name="widget_nome">Vigia, grau de hoje</string>
-    <string name="widget_desc">Cor e nota do dia na vigilância Rússia–NATO</string>
+    <string name="widget_desc">Grau do dia, nota e últimos sete dias</string>
 </resources>
