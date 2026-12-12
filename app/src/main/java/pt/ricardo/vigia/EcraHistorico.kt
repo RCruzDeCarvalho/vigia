@@ -62,23 +62,12 @@ fun EcraHistorico(dias: List<Dia>) {
     val doAno = remember(dias, ano) { dias.filter { it.data.year == ano } }
     val sel = dias.firstOrNull { it.data.toString() == escolhido } ?: dias.lastOrNull()
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-    ) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        // Parte fixa, o dia escolhido e os anos ficam à vista enquanto os meses deslizam
         Spacer(Modifier.height(12.dp))
-        TituloEcra(
-            "Histórico",
-            dias.firstOrNull()?.let { "Um quadrado por dia, desde ${it.data.curta()}. Toca num dia para ler a nota." }
-        )
-        Spacer(Modifier.height(20.dp))
-
         if (sel != null) DetalheDia(sel)
-
         if (anos.size > 1) {
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(12.dp))
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -98,8 +87,24 @@ fun EcraHistorico(dias: List<Dia>) {
                     }
                 }
             }
+        }
+        Spacer(Modifier.height(10.dp))
+        HorizontalDivider(color = p.linha)
+
+    Column(
+        Modifier
+            .weight(1f)
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+    ) {
+        Spacer(Modifier.height(16.dp))
+        TituloEcra(
+            "Histórico",
+            dias.firstOrNull()?.let { "Um quadrado por dia, desde ${it.data.curta()} de ${it.data.year}. Toca num dia para ler a nota em cima." }
+        )
+        if (anos.size > 1) {
             val cont = IntArray(4).also { c -> doAno.forEach { c[it.grau]++ } }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 "${doAno.size} dias em $ano. ${cont[0]} verdes, ${cont[1]} amarelos, ${cont[2]} laranja, ${cont[3]} vermelhos.",
                 fontFamily = Texto, fontSize = 14.sp, color = p.mudo
@@ -149,6 +154,7 @@ fun EcraHistorico(dias: List<Dia>) {
         }
         Spacer(Modifier.height(24.dp))
     }
+    }
 }
 
 @Composable
@@ -171,7 +177,7 @@ private fun DetalheDia(d: Dia) {
                     Text(x.data.longa().replaceFirstChar { it.uppercase() }, fontFamily = Texto, fontSize = 13.sp, color = p.mudo)
                     Text(nomeGrau(x.grau), fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, color = p.tinta)
                     Spacer(Modifier.height(4.dp))
-                    Text(x.nota, fontFamily = Texto, fontSize = 16.sp, lineHeight = 23.sp, color = p.tinta)
+                    Text(x.nota, fontFamily = Texto, fontSize = 16.sp, lineHeight = 23.sp, color = p.tinta, minLines = 4)
                     if (x.reconstituido) Text(
                         "Reconstituído depois, a partir de notícias.",
                         fontFamily = Texto, fontSize = 12.sp, color = p.mudo, modifier = Modifier.padding(top = 6.dp)
