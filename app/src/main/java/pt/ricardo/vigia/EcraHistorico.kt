@@ -11,6 +11,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,6 +57,9 @@ fun EcraHistorico(dias: List<Dia>) {
     val p = LocalPaleta.current
     val ctx = LocalContext.current
     var escolhido by rememberSaveable { mutableStateOf<String?>(null) }
+    val anos = remember(dias) { dias.map { it.data.year }.distinct().sorted() }
+    var ano by rememberSaveable { mutableStateOf(dias.lastOrNull()?.data?.year ?: LocalDate.now().year) }
+    val doAno = remember(dias, ano) { dias.filter { it.data.year == ano } }
     val sel = dias.firstOrNull { it.data.toString() == escolhido } ?: dias.lastOrNull()
 
     Column(
@@ -73,7 +77,36 @@ fun EcraHistorico(dias: List<Dia>) {
 
         if (sel != null) DetalheDia(sel)
 
-        val meses = remember(dias) { dias.groupBy { YearMonth.from(it.data) }.toSortedMap(compareByDescending { it }) }
+        if (anos.size > 1) {
+            Spacer(Modifier.height(20.dp))
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                anos.forEach { a ->
+                    val activo = a == ano
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(22.dp))
+                            .then(if (activo) Modifier.background(p.tinta) else Modifier.border(1.dp, p.linha, RoundedCornerShape(22.dp)))
+                            .clickable(onClickLabel = "Ver $a") { ano = a }
+                            .height(44.dp)
+                            .padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("$a", fontFamily = Texto, fontSize = 15.sp, color = if (activo) p.fundo else p.tinta)
+                    }
+                }
+            }
+            val cont = IntArray(4).also { c -> doAno.forEach { c[it.grau]++ } }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "${doAno.size} dias em $ano. ${cont[0]} verdes, ${cont[1]} amarelos, ${cont[2]} laranja, ${cont[3]} vermelhos.",
+                fontFamily = Texto, fontSize = 14.sp, color = p.mudo
+            )
+        }
+
+        val meses = remember(doAno) { doAno.groupBy { YearMonth.from(it.data) }.toSortedMap(compareByDescending { it }) }
         meses.forEach { (ym, ds) ->
             Spacer(Modifier.height(24.dp))
             Mes(ym, ds, sel?.data) { escolhido = it.toString() }
@@ -84,9 +117,9 @@ fun EcraHistorico(dias: List<Dia>) {
         Spacer(Modifier.height(12.dp))
         Cartao { Legenda() }
 
-        val assinalados = dias.filter { it.grau > 0 }.reversed()
+        val assinalados = doAno.filter { it.grau > 0 }.reversed()
         Spacer(Modifier.height(32.dp))
-        Text("Dias acima de verde", fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, color = p.tinta)
+        Text("Dias acima de verde em $ano", fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, color = p.tinta)
         Spacer(Modifier.height(12.dp))
         Cartao(preenchimento = 0.dp) {
             if (assinalados.isEmpty()) Text(

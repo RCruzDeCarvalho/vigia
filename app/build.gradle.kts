@@ -4,8 +4,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val appVersion = "0.2"
-val appVersionCode = 2
+val appVersion = "0.3"
+val appVersionCode = 3
 
 android {
     namespace = "pt.ricardo.vigia"
