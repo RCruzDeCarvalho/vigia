@@ -20,6 +20,12 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import java.net.HttpURLConnection
+import java.net.URL
 import pt.ricardo.vigia.widget.VigiaWidget
 import java.time.Duration
 import java.time.LocalDate
@@ -31,8 +37,34 @@ const val CANAL_BOLETIM = "boletim"
 const val CANAL_ALERTA = "alerta"
 const val CANAL_LOCAL = "local"
 
-/** Horas do boletim, um pouco depois das execuções da Alice (8h43 e 18h43). */
-private val HORAS = listOf("manha" to LocalTime.of(9, 15), "tarde" to LocalTime.of(19, 15))
+/**
+ * Horas a que a app começa a procurar o boletim, pouco depois das execuções da Kathy (7h43 e 17h43).
+ * Se o registo desse turno ainda não chegou, a app volta a tentar de 15 em 15 minutos (até cerca de 2h30).
+ */
+private val HORAS = listOf("manha" to LocalTime.of(7, 55), "tarde" to LocalTime.of(17, 55))
+private const val COMMITS_URL = "https://api.github.com/repos/RCruzDeCarvalho/vigia/commits?path=dados.json&per_page=1"
+
+/**
+ * O registo do turno já chegou? A Kathy faz commits "dados AAAA-MM-DD manhã" ou "dados AAAA-MM-DD fim de tarde".
+ * Devolve null se não for possível perguntar ao GitHub.
+ */
+suspend fun turnoPublicado(turno: String): Boolean? = withContext(Dispatchers.IO) {
+    runCatching {
+        val c = URL(COMMITS_URL).openConnection() as HttpURLConnection
+        c.connectTimeout = 15000
+        c.readTimeout = 15000
+        c.setRequestProperty("Accept", "application/vnd.github+json")
+        try {
+            if (c.responseCode != 200) return@runCatching null
+            val arr = JSONArray(c.inputStream.bufferedReader().use { it.readText() })
+            val msg = arr.optJSONObject(0)?.optJSONObject("commit")?.optString("message").orEmpty()
+            val hoje = LocalDate.now().toString()
+            msg.contains(hoje) && (if (turno == "manha") msg.contains("manh") else msg.contains("tarde"))
+        } finally {
+            c.disconnect()
+        }
+    }.getOrNull()
+}
 
 object Boletim {
 
@@ -62,13 +94,17 @@ object Boletim {
             if (!alvo.isAfter(agora)) alvo = alvo.plusDays(1)
             val atraso = Duration.between(agora, alvo).toMinutes()
             val pedido = PeriodicWorkRequestBuilder<BoletimWorker>(24, TimeUnit.HOURS)
+                .setInputData(workDataOf("turno" to nome))
                 .setInitialDelay(atraso, TimeUnit.MINUTES)
                 .setConstraints(rede)
                 .setBackoffCriteria(BackoffPolicy.LINEAR, 15, TimeUnit.MINUTES)
                 .addTag("boletim")
                 .build()
-            wm.enqueueUniquePeriodicWork("boletim_$nome", ExistingPeriodicWorkPolicy.KEEP, pedido)
+            wm.enqueueUniquePeriodicWork("boletim2_$nome", ExistingPeriodicWorkPolicy.KEEP, pedido)
         }
+        // Os trabalhos antigos (9h15 e 19h15) deixam de existir
+        wm.cancelUniqueWork("boletim_manha")
+        wm.cancelUniqueWork("boletim_tarde")
         val risco = PeriodicWorkRequestBuilder<RiscoWorker>(3, TimeUnit.HOURS)
             .setConstraints(rede)
             .addTag("risco")
@@ -171,6 +207,9 @@ object Boletim {
 
 class BoletimWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
+        val turno = inputData.getString("turno") ?: "manha"
+        // Espera pelo registo deste turno (15, 30, 45, 60 min...), mas ao fim de cerca de 2h30 avisa com o que houver
+        if (runAttemptCount < 5 && turnoPublicado(turno) == false) return Result.retry()
         val novos = Repositorio.actualizar(applicationContext)
         if (novos == null && runAttemptCount < 3) return Result.retry()
         LocalRepo.actualizar(applicationContext)?.let { Boletim.notificarLocal(applicationContext, it) }

@@ -117,8 +117,9 @@ fun EcraHoje(
 
         Spacer(Modifier.height(24.dp))
         Text(
-            "A Alice actualiza o grau às 8h43 e às 18h43 e a app traz o boletim às 9h15 e às 19h15. " +
-                "Os avisos do IPMA são vistos de três em três horas. É um termómetro de tendência, não uma previsão.",
+            "A Kathy actualiza o grau todos os dias às 7h43 e às 17h43, e a app traz o boletim logo que ele chega. " +
+                "Os avisos do IPMA são vistos de três em três horas. É um termómetro de tendência, não uma previsão.\n\n" +
+                "Créditos. A Alice criou a app e a Kathy faz o trabalho diário.",
             fontFamily = Texto, fontSize = 12.sp, lineHeight = 18.sp, color = p.mudo
         )
         Text(

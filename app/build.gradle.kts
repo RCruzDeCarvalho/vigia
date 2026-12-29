@@ -4,8 +4,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val appVersion = "0.4"
-val appVersionCode = 4
+val appVersion = "0.5"
+val appVersionCode = 5
 
 android {
     namespace = "pt.ricardo.vigia"
@@ -17,7 +17,7 @@ android {
         targetSdk = 35
         versionCode = appVersionCode
         versionName = appVersion
-        // De onde a app lê o histórico. A tarefa agendada da Alice actualiza este ficheiro.
+        // De onde a app lê o histórico. A Kathy actualiza este ficheiro duas vezes por dia.
         buildConfigField(
             "String", "DADOS_URL",
             "\"https://raw.githubusercontent.com/RCruzDeCarvalho/vigia/main/dados.json\""
